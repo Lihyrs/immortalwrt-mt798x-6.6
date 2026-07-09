@@ -78,9 +78,9 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
 +	depends on ARCH_MEDIATEK || ARCH_AIROHA || SOC_MT7621 || SOC_MT7620 || COMPILE_TEST
  	help
  	  If you have a Mediatek SoC with ethernet, say Y.
- 
+
  if NET_VENDOR_MEDIATEK
- 
+
 +config NET_AIROHA
 +	tristate "Airoha SoC Gigabit Ethernet support"
 +	depends on NET_DSA || !NET_DSA
@@ -111,6 +111,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
 +#include <linux/iopoll.h>
 +#include <linux/kernel.h>
 +#include <linux/netdevice.h>
++#include <linux/u64_stats_sync.h>
 +#include <linux/of.h>
 +#include <linux/of_net.h>
 +#include <linux/platform_device.h>

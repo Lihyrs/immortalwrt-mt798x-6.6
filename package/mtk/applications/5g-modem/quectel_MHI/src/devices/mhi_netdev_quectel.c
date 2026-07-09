@@ -15,6 +15,7 @@
 #include <linux/kernel.h>
 #include <linux/interrupt.h>
 #include <linux/netdevice.h>
+#include <linux/u64_stats_sync.h>
 #include <linux/ethtool.h>
 #include <linux/etherdevice.h>
 #include <linux/skbuff.h>
@@ -385,13 +386,13 @@ struct qmap_priv {
 	struct timespec64 agg_time;
 	struct hrtimer agg_hrtimer;
 	struct work_struct agg_wq;
-	
+
 #ifdef QUECTEL_BRIDGE_MODE
 	uint bridge_mode;
 	uint bridge_ipv4;
 	unsigned char bridge_mac[ETH_ALEN];
 #endif
-	uint use_qca_nss;	
+	uint use_qca_nss;
 };
 
 static struct mhi_netdev *ndev_to_mhi(struct net_device *ndev) {
@@ -416,7 +417,7 @@ static void mhi_netdev_skb_destructor(struct sk_buff *skb)
 	skb_queue_tail(&mhi_netdev->rx_allocated, skb);
 }
 #endif
-	
+
 #ifdef QUECTEL_BRIDGE_MODE
 static const struct net_device_ops mhi_netdev_ops_ip;
 static const struct net_device_ops rmnet_vnd_ops;
@@ -544,7 +545,7 @@ static ssize_t bridge_mode_show(struct device *dev, struct device_attribute *att
 static ssize_t bridge_mode_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count) {
 	struct net_device *ndev = to_net_dev(dev);
 	uint bridge_mode = simple_strtoul(buf, NULL, 0);
-	
+
 	if (ndev->type != ARPHRD_ETHER) {
 		if (bridge_mode)
 			netdev_err(ndev, "netdevice is not ARPHRD_ETHER\n");
@@ -643,7 +644,7 @@ static struct sk_buff * add_mbim_hdr(struct sk_buff *skb, u8 mux_id) {
 	Sequence number. The transmitter of a block shall set this to zero in the first NTB transferred after every 'function reset' event,
 	and shall increment for every NTB subsequently transferred.
 	The effect of an out-of-sequence block on the receiver is not specified.
-	Thespecification allows the receiver to decide whether tocheck the sequence number, 
+	Thespecification allows the receiver to decide whether tocheck the sequence number,
 	and to decide how to respond if it's incorrect. The sequence number is pri-marily supplied for debugging purposes.
 */
 	//mhdr->nth16.wSequence = cpu_to_le16(mhi_netdev->tx_seq++);
@@ -689,7 +690,7 @@ static struct sk_buff * add_qhdr(struct sk_buff *skb, u8 mux_id) {
 		if (pad)
 			__skb_put(skb, pad);
 	}
-					
+
 	qhdr = (struct qmap_hdr *)skb_push(skb, sizeof(struct qmap_hdr));
 	qhdr->cd_rsvd_pad = pad;
 	qhdr->mux_id = mux_id;
@@ -714,7 +715,7 @@ static struct sk_buff * add_qhdr_v5(struct sk_buff *skb, u8 mux_id) {
 		if (padding)
 			__skb_put(skb, padding);
 	}
-					
+
 	map_header = (struct rmnet_map_header *)skb_push(skb, (sizeof(struct rmnet_map_header) + sizeof(struct rmnet_map_v5_csum_header)));
 	map_header->cd_bit = 0;
 	map_header->next_hdr = 1;
@@ -737,7 +738,7 @@ static struct sk_buff * add_qhdr_v5(struct sk_buff *skb, u8 mux_id) {
 }
 
 static void rmnet_map_send_ack(struct mhi_netdev *pQmapDev,
-					 unsigned char type,	
+					 unsigned char type,
 					 struct rmnet_map_header *map_header)
 {
 	struct rmnet_map_control_command *cmd;
@@ -747,7 +748,7 @@ static void rmnet_map_send_ack(struct mhi_netdev *pQmapDev,
 	skb = alloc_skb(skb_len, GFP_ATOMIC);
 	if (!skb)
 		return;
-	
+
 	skb_put(skb, skb_len);
 	memcpy(skb->data, map_header, skb_len);
 	cmd = (struct rmnet_map_control_command *)(skb->data + sizeof(struct rmnet_map_header));
@@ -870,7 +871,7 @@ static void rmnet_vnd_upate_rx_stats(struct net_device *net,
 }
 
 static void rmnet_vnd_upate_tx_stats(struct net_device *net,
-			unsigned tx_packets, unsigned tx_bytes) {	
+			unsigned tx_packets, unsigned tx_bytes) {
 #if defined(MHI_NETDEV_STATUS64)
 	struct qmap_priv *dev = netdev_priv(net);
 	struct pcpu_sw_netstats *stats64 = this_cpu_ptr(dev->stats64);
@@ -944,12 +945,12 @@ static struct rtnl_link_stats64 *_rmnet_vnd_get_stats64(struct net_device *net, 
 		stats64 = per_cpu_ptr(dev->stats64, cpu);
 
 		do {
-			start = u64_stats_fetch_begin_irq(&stats64->syncp);
+			start = u64_stats_fetch_begin(&stats64->syncp);
 			rx_packets = stats64->rx_packets;
 			rx_bytes = stats64->rx_bytes;
 			tx_packets = stats64->tx_packets;
 			tx_bytes = stats64->tx_bytes;
-		} while (u64_stats_fetch_retry_irq(&stats64->syncp, start));
+		} while (u64_stats_fetch_retry(&stats64->syncp, start));
 
 		stats->rx_packets += rx_packets;
 		stats->rx_bytes += rx_bytes;
@@ -1007,7 +1008,7 @@ static void rmnet_vnd_tx_agg_work(struct work_struct *work)
 		ktime_get_ts64(&priv->agg_time);
 	}
 	spin_unlock_irqrestore(&priv->agg_lock, flags);
-	
+
 	if (skb)
 		dev_queue_xmit(skb);
 }
@@ -1114,13 +1115,13 @@ static int rmnet_vnd_change_mtu(struct net_device *rmnet_dev, int new_mtu)
 	struct mhi_netdev *mhi_netdev;
 
 	mhi_netdev = (struct mhi_netdev *)ndev_to_mhi(rmnet_dev);
-	
+
 	if (mhi_netdev == NULL) {
 		printk("warning, mhi_netdev == null\n");
 		return -EINVAL;
 	}
 
-	if (new_mtu < 0 )	
+	if (new_mtu < 0 )
 		return -EINVAL;
 
 	if (new_mtu > mhi_netdev->max_mtu) {
@@ -1168,7 +1169,7 @@ static rx_handler_result_t qca_nss_rx_handler(struct sk_buff **pskb)
 
 	if (!skb)
 		return RX_HANDLER_CONSUMED;
-	
+
 	//printk("%s skb=%p, len=%d, protocol=%x, hdr_len=%d\n", __func__, skb, skb->len, skb->protocol, skb->hdr_len);
 
 	if (skb->pkt_type == PACKET_LOOPBACK)
@@ -1331,7 +1332,7 @@ static void rmnet_mbim_rx_handler(void *dev, struct sk_buff *skb_in)
 					MSG_ERR("unknow skb->protocol %02x\n", skb_in->data[offset]);
 					goto error;
 			}
-			
+
 			skb_put(qmap_skb, skb_len);
 			memcpy(qmap_skb->data, skb_in->data + offset, skb_len);
 
@@ -1365,7 +1366,7 @@ static void rmnet_mbim_rx_handler(void *dev, struct sk_buff *skb_in)
 error:
 	while ((qmap_skb = __skb_dequeue (&skb_chain))) {
 		netif_receive_skb(qmap_skb);
-	}	
+	}
 }
 
 static void rmnet_qmi_rx_handler(void *dev, struct sk_buff *skb_in)
@@ -1384,7 +1385,7 @@ static void rmnet_qmi_rx_handler(void *dev, struct sk_buff *skb_in)
 	while (skb_in->len > sizeof(struct qmap_hdr)) {
 		struct rmnet_map_header *map_header = (struct rmnet_map_header *)skb_in->data;
 		struct rmnet_map_v5_csum_header *ul_header = NULL;
-		size_t hdr_size = sizeof(struct rmnet_map_header);	
+		size_t hdr_size = sizeof(struct rmnet_map_header);
 		struct net_device *qmap_net;
 		int pkt_len = ntohs(map_header->pkt_len);
 		int skb_len;
@@ -1396,7 +1397,7 @@ static void rmnet_qmi_rx_handler(void *dev, struct sk_buff *skb_in)
 			ul_header = (struct rmnet_map_v5_csum_header *)(map_header + 1);
 			hdr_size += sizeof(struct rmnet_map_v5_csum_header);
 		}
-			
+
 		skb_len = pkt_len - (map_header->pad_len&0x3F);
 #if 0 //just for debug dl_minimum_padding BUG
 		if ((skb_in->data[hdr_size] & 0xf0) == 0x45) {
@@ -1541,7 +1542,7 @@ static rx_handler_result_t rmnet_rx_handler(struct sk_buff **pskb)
 	/* when open hyfi function, run cm will make system crash */
 	//dev = rcu_dereference(skb->dev->rx_handler_data);
 	mhi_netdev = (struct mhi_netdev *)ndev_to_mhi(skb->dev);
-	
+
 	if (mhi_netdev == NULL) {
 		WARN_ON(1);
 		return RX_HANDLER_PASS;
@@ -1596,7 +1597,7 @@ static struct net_device * rmnet_vnd_register_device(struct mhi_netdev *pQmapDev
 	memcpy (qmap_net->dev_addr, real_dev->dev_addr, ETH_ALEN);
 #endif
 	//qmap_net->dev_addr[5] = offset_id + 1;
-	//eth_random_addr(qmap_net->dev_addr);	
+	//eth_random_addr(qmap_net->dev_addr);
 	memcpy(temp_addr, qmap_net->dev_addr, ETH_ALEN);
 	temp_addr[5] = offset_id + 1;
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
@@ -1643,7 +1644,7 @@ static struct net_device * rmnet_vnd_register_device(struct mhi_netdev *pQmapDev
 	if (pQmapDev->net_type == MHI_NET_MBIM) {
 		qmap_net->needed_headroom = sizeof(struct mhi_mbim_hdr);
 	}
-	
+
 	err = register_netdev(qmap_net);
 	pr_info("%s(%s)=%d\n", __func__, qmap_net->name, err);
 	if (err == -EEXIST) {
@@ -1666,7 +1667,7 @@ static struct net_device * rmnet_vnd_register_device(struct mhi_netdev *pQmapDev
 			netdev_info(qmap_net, "NSS context created\n");
 			rtnl_lock();
 			netdev_rx_handler_register(qmap_net, qca_nss_rx_handler, NULL);
-			rtnl_unlock();			
+			rtnl_unlock();
 		}
 	}
 
@@ -1711,7 +1712,7 @@ static void  rmnet_vnd_unregister_device(struct net_device *qmap_net) {
 #endif
 
 static void rmnet_info_set(struct mhi_netdev *pQmapDev, RMNET_INFO *rmnet_info)
-{	
+{
 	rmnet_info->size = sizeof(RMNET_INFO);
 	rmnet_info->rx_urb_size = pQmapDev->qmap_size;
 	rmnet_info->ep_type = 3; //DATA_EP_TYPE_PCIE
@@ -1818,7 +1819,7 @@ static void mhi_netdev_upate_rx_stats(struct mhi_netdev *mhi_netdev,
 #else
 	u64_stats_add(&stats64->rx_packets, rx_packets);
 	u64_stats_add(&stats64->rx_bytes, rx_bytes);
-#endif	
+#endif
 	u64_stats_update_begin(&stats64->syncp);
 #else
 	mhi_netdev->ndev->stats.rx_packets += rx_packets;
@@ -2031,7 +2032,7 @@ static int mhi_netdev_poll(struct napi_struct *napi, int budget)
 			schedule_delayed_work(&mhi_netdev->alloc_work, msecs_to_jiffies(20));
 		}
   	}
-	
+
 	/* complete work if # of packet processed less than allocated budget */
 	if (rx_work < budget)
 		napi_complete(napi);
@@ -2083,16 +2084,16 @@ static netdev_tx_t mhi_netdev_xmit(struct sk_buff *skb, struct net_device *dev)
 	entry->packets = 1;
 	entry->length = skb->len;
 	entry->bind_netdev = mhi_netdev;
-		
+
 	MSG_VERB("Entered\n");
 
 	//printk("%s skb=%p, len=%d, protocol=%x, hdr_len=%d\n", __func__, skb, skb->len, skb->protocol, skb->hdr_len);
 	//qmap_hex_dump(__func__, skb->data, 32);
-	
+
 #ifdef MHI_NETDEV_ONE_CARD_MODE
 	//printk("%s dev->type=%d\n", __func__, dev->type);
 
-	if (dev->type == ARPHRD_ETHER) {		
+	if (dev->type == ARPHRD_ETHER) {
 		skb_reset_mac_header(skb);
 
 #ifdef QUECTEL_BRIDGE_MODE
@@ -2147,7 +2148,7 @@ static netdev_tx_t mhi_netdev_xmit(struct sk_buff *skb, struct net_device *dev)
 			if (qmap_net) {
 				netif_stop_queue(qmap_net);
 			}
-		}			
+		}
 
 		netif_stop_queue(dev);
 	}
@@ -2178,19 +2179,19 @@ static struct rtnl_link_stats64 * _mhi_netdev_get_stats64(struct net_device *nde
 
 	for_each_possible_cpu(cpu) {
 		struct pcpu_sw_netstats *stats64;
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0))	
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0))
 		u64 rx_packets, rx_bytes;
 		u64 tx_packets, tx_bytes;
 
 		stats64 = per_cpu_ptr(mhi_netdev->stats64, cpu);
 
 		do {
-			start = u64_stats_fetch_begin_irq(&stats64->syncp);
+			start = u64_stats_fetch_begin(&stats64->syncp);
 			rx_packets = stats64->rx_packets;
 			rx_bytes = stats64->rx_bytes;
 			tx_packets = stats64->tx_packets;
 			tx_bytes = stats64->tx_bytes;
-		} while (u64_stats_fetch_retry_irq(&stats64->syncp, start));
+		} while (u64_stats_fetch_retry(&stats64->syncp, start));
 
 		stats->rx_packets += rx_packets;
 		stats->rx_bytes += rx_bytes;
@@ -2214,7 +2215,7 @@ static struct rtnl_link_stats64 * _mhi_netdev_get_stats64(struct net_device *nde
 		stats->rx_bytes += u64_stats_read(&rx_bytes);
 		stats->tx_packets += u64_stats_read(&tx_packets);
 		stats->tx_bytes += u64_stats_read(&tx_bytes);
-#endif			
+#endif
 	}
 
 	return stats;
@@ -2232,7 +2233,7 @@ static struct rtnl_link_stats64 * mhi_netdev_get_stats64(struct net_device *ndev
 #endif
 #endif
 
-static int qmap_setting_store(struct mhi_netdev *mhi_netdev, QMAP_SETTING *qmap_settings, size_t size) {	
+static int qmap_setting_store(struct mhi_netdev *mhi_netdev, QMAP_SETTING *qmap_settings, size_t size) {
 	if (qmap_settings->size != size) {
 		netdev_err(mhi_netdev->ndev, "ERROR: qmap_settings.size donot match!\n");
 		return -EOPNOTSUPP;
@@ -2248,7 +2249,7 @@ static int qmap_ndo_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 	int rc = -EOPNOTSUPP;
 	uint link_state = 0;
  	QMAP_SETTING qmap_settings = {0};
- 
+
 	switch (cmd) {
 	case 0x89F1: //SIOCDEVPRIVATE
 		rc = copy_from_user(&link_state, ifr->ifr_ifru.ifru_data, sizeof(link_state));
@@ -2489,7 +2490,7 @@ static void mhi_netdev_xfer_ul_cb(struct mhi_device *mhi_dev,
 					if (netif_queue_stopped(qmap_net))
 						netif_wake_queue(qmap_net);
 				}
-			}			
+			}
 		}
 	}
 
@@ -2602,7 +2603,7 @@ static void mhi_netdev_xfer_dl_cb(struct mhi_device *mhi_dev,
 	qmap_hex_dump(__func__, skb->data, skb->len);
 
 	skb_priv->bind_netdev = NULL;
-	skb_queue_tail(&mhi_netdev->qmap_chain, skb);	
+	skb_queue_tail(&mhi_netdev->qmap_chain, skb);
 }
 
 static void mhi_netdev_status_cb(struct mhi_device *mhi_dev, enum MHI_CB mhi_cb)
@@ -2827,7 +2828,7 @@ static void mhi_netdev_remove(struct mhi_device *mhi_dev)
 				mhi_netdev->mpQmapNetDev[i] = NULL;
 			}
 		}
-		
+
 		rtnl_lock();
 #ifdef ANDROID_gki
 		if (mhi_netdev->ndev && rtnl_dereference(mhi_netdev->ndev->rx_handler))
@@ -2847,7 +2848,7 @@ static void mhi_netdev_remove(struct mhi_device *mhi_dev)
 		dev_kfree_skb_any(skb);
 	while ((skb = skb_dequeue (&mhi_netdev->tx_allocated)))
 		dev_kfree_skb_any(skb);
-	
+
 	napi_disable(&mhi_netdev->napi);
 	netif_napi_del(&mhi_netdev->napi);
 	mhi_netdev_dealloc(mhi_netdev);
@@ -2918,7 +2919,7 @@ static int mhi_netdev_probe(struct mhi_device *mhi_dev,
 		mhi_netdev->interface_name = id->chan;
 
 	mhi_netdev->qmap_mode = qmap_mode;
-	mhi_netdev->qmap_version = 5; 
+	mhi_netdev->qmap_version = 5;
 	mhi_netdev->use_rmnet_usb = 1;
 	if ((mhi_dev->vendor == 0x17cb && mhi_dev->dev_id == 0x0306)
 		|| (mhi_dev->vendor == 0x17cb && mhi_dev->dev_id == 0x0308)
@@ -2928,7 +2929,7 @@ static int mhi_netdev_probe(struct mhi_device *mhi_dev,
 	}
 	if (mhi_netdev->net_type == MHI_NET_ETHER) {
 		mhi_netdev->qmap_mode = 1;
-		mhi_netdev->qmap_version = 0; 
+		mhi_netdev->qmap_version = 0;
 		mhi_netdev->use_rmnet_usb = 0;
 	}
 	rmnet_info_set(mhi_netdev, &mhi_netdev->rmnet_info);

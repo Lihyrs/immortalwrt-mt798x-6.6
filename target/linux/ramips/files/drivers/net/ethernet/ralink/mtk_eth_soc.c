@@ -19,6 +19,7 @@
 #include <linux/init.h>
 #include <linux/skbuff.h>
 #include <linux/etherdevice.h>
+#include <linux/u64_stats_sync.h>
 #include <linux/ethtool.h>
 #include <linux/platform_device.h>
 #include <linux/of_device.h>

@@ -13,6 +13,7 @@
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/netdevice.h>
+#include <linux/u64_stats_sync.h>
 #include <linux/skbuff.h>
 #include <linux/if_arp.h>
 #include <linux/if_vlan.h>
@@ -121,7 +122,7 @@ static void mhi_netdev_create_debugfs(struct mhi_netdev *mhi_netdev);
 static struct mhi_netdev * g_mhi_netdev = NULL;
 
 static inline void qmap_hex_dump(const char *tag, unsigned char *data, unsigned len) {
-	//#define MHI_NETDEV_DEBUG 
+	//#define MHI_NETDEV_DEBUG
 	#ifdef MHI_NETDEV_DEBUG
 	if (g_mhi_netdev  && g_mhi_netdev->msg_lvl > MHI_MSG_LVL_CRITICAL)
 	{
@@ -146,9 +147,9 @@ static int macaddr_check = 0;
 static int mhi_netdev_macaddr_check_get(char * buffer, const struct kernel_param * kp)
 {
     char mac_str[32];
-    
+
     if (g_mhi_netdev == NULL)
-    {   
+    {
         return sprintf(buffer, "%s\n", "null");;
     }
 
@@ -161,7 +162,7 @@ static int mhi_netdev_macaddr_check_get(char * buffer, const struct kernel_param
         g_mhi_netdev->ndev->dev_addr[5]);
 
     return sprintf(buffer, "%s", mac_str);
-    	
+
 }
 
 
@@ -175,7 +176,7 @@ static int mhi_netdev_macaddr_check_set(const char * val, const struct kernel_pa
     if (val[0] == '1')
     {
         if (!is_valid_ether_addr(g_mhi_netdev->ndev->dev_addr))
-        {      
+        {
             eth_random_addr(g_mhi_netdev->ndev->dev_addr);
             g_mhi_netdev->ndev->addr_assign_type = NET_ADDR_RANDOM;
 
@@ -449,11 +450,11 @@ static struct sk_buff *mhi_mbim_tx_fixup(struct mhi_netdev *mhi_netdev, struct s
 
        qmap_hex_dump(__func__, skb->data, skb->len);
 
-	if (skb->len > VLAN_ETH_HLEN && __vlan_get_tag(skb, &tci) == 0) 
+	if (skb->len > VLAN_ETH_HLEN && __vlan_get_tag(skb, &tci) == 0)
         {
 		skb_pull(skb, VLAN_ETH_HLEN);
-	} 
-       else 
+	}
+       else
        {
 		skb_pull(skb, ETH_HLEN);
 	}
@@ -620,11 +621,11 @@ static int mhi_mbim_rx_fixup(struct mhi_netdev *mhi_netdev, struct sk_buff *skb_
 					goto error;
 			}
 			skb_reset_mac_header(skb);
-            
+
                      /* map MBIM session to VLAN */
 	              if (tci)
 		           __vlan_hwaccel_put_tag(skb, htons(ETH_P_8021Q), tci);
-    
+
 			netif_receive_skb(skb);
 		}
 
@@ -642,11 +643,11 @@ static struct sk_buff *mhi_qmap_tx_fixup(struct mhi_netdev *mhi_netdev, struct s
 	struct qmap_hdr *qhdr;
        u16 tci = 0;
 
-	if (skb->len > VLAN_ETH_HLEN && __vlan_get_tag(skb, &tci) == 0) 
+	if (skb->len > VLAN_ETH_HLEN && __vlan_get_tag(skb, &tci) == 0)
         {
 		skb_pull(skb, VLAN_ETH_HLEN);
-	} 
-       else 
+	}
+       else
        {
 		skb_pull(skb, ETH_HLEN);
 	}
@@ -664,9 +665,9 @@ static struct sk_buff *mhi_qmap_tx_fixup(struct mhi_netdev *mhi_netdev, struct s
 	return skb;
 }
 
-static int mhi_qmap_rx_fixup(struct mhi_netdev *mhi_netdev, struct sk_buff *skb_in, struct net_device *dev) 
+static int mhi_qmap_rx_fixup(struct mhi_netdev *mhi_netdev, struct sk_buff *skb_in, struct net_device *dev)
 {
-    while (skb_in->len > sizeof(struct qmap_hdr)) 
+    while (skb_in->len > sizeof(struct qmap_hdr))
     {
         struct qmap_hdr *qhdr = (struct qmap_hdr *)skb_in->data;
         struct sk_buff *skb = NULL;
@@ -675,13 +676,13 @@ static int mhi_qmap_rx_fixup(struct mhi_netdev *mhi_netdev, struct sk_buff *skb_
         int skb_len;
         int ret;
 
-        if (skb_in->len < (pkt_len + sizeof(struct qmap_hdr))) 
+        if (skb_in->len < (pkt_len + sizeof(struct qmap_hdr)))
         {
             MSG_ERR("drop qmap unknow pkt, len=%d, pkt_len=%d\n", skb_in->len, pkt_len);
             goto error;
         }
 
-        if (qhdr->cd_rsvd_pad & 0x80) 
+        if (qhdr->cd_rsvd_pad & 0x80)
         {
             MSG_ERR("drop qmap command packet %x\n", qhdr->cd_rsvd_pad);
             skb_pull(skb_in, pkt_len + sizeof(struct qmap_hdr));
@@ -692,25 +693,25 @@ static int mhi_qmap_rx_fixup(struct mhi_netdev *mhi_netdev, struct sk_buff *skb_
 
         skb = netdev_alloc_skb_ip_align(dev,  skb_len + ETH_HLEN);
         if (!skb)
-        {   
+        {
             MSG_ERR("netdev_alloc_skb_ip_align fail\n");
             goto error;
         }
 
-        switch (skb_in->data[sizeof(struct qmap_hdr)] & 0xf0) 
+        switch (skb_in->data[sizeof(struct qmap_hdr)] & 0xf0)
         {
             case 0x40:
             {
                 skb->protocol = htons(ETH_P_IP);
                 break;
             }
-            
+
             case 0x60:
             {
                 skb->protocol = htons(ETH_P_IPV6);
                 break;
             }
-            
+
             default:
             {
                 MSG_ERR("unknow skb->protocol %02x\n", skb->data[0]);
@@ -745,7 +746,7 @@ static int mhi_qmap_rx_fixup(struct mhi_netdev *mhi_netdev, struct sk_buff *skb_
     }
 
     return 1;
-    
+
 error:
     MSG_ERR("%s error\n", __func__);
     return 0;
