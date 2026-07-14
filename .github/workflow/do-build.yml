@@ -1,0 +1,216 @@
+name: Do Build (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        required: true
+        type: string
+      config_file:
+        required: true
+        type: string
+      feeds_conf:
+        required: true
+        type: string
+      release_file:
+        required: false
+        type: string
+        default: release.md
+      default-ip:
+        required: false
+        type: string
+        default: 192.168.6.1
+      wanna-ip:
+        required: false
+        type: string
+        default: 192.168.1.1
+      upload_bin_dir:
+        required: false
+        type: boolean
+        default: false
+      upload_firmware:
+        required: false
+        type: boolean
+        default: true
+      upload_release:
+        required: false
+        type: boolean
+        default: true
+      tz:
+        required: false
+        type: string
+        default: Asia/Shanghai
+      build_image_build:
+        required: false
+        type: boolean
+        default: false
+      custom_feeds_config:
+        required: false
+        type: string
+        default: feeds-config.yml
+      workflow_dir:
+        required: false
+        type: string
+        default: .github/workflows
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write  # 允许上传 Release 附件
+
+    env:
+      BRANCH: ${{ inputs.branch }}
+      CONFIG_FILE: ${{ inputs.config_file }}
+      FEEDS_CONF: ${{ inputs.feeds_conf }}
+      RELEASE_FILE: ${{ inputs.release_file }}
+      DEFAULT_IP: ${{ inputs.default-ip }}
+      WANNA_IP: ${{ inputs.wanna-ip }}
+      UPLOAD_BIN_DIR: ${{ inputs.upload_bin_dir }}
+      UPLOAD_FIRMWARE: ${{ inputs.upload_firmware }}
+      UPLOAD_RELEASE: ${{ inputs.upload_release }}
+      TZ: ${{ inputs.tz }}
+      BUILD_IMAGE_BUILD: ${{ inputs.build_image_build }}
+      CUSTOM_FEEDS_CONFIG: ${{ inputs.custom_feeds_config }}
+      WORKFLOW_DIR: ${{ inputs.workflow_dir }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialization environment
+        run: |
+          sudo apt update -y
+          sudo apt full-upgrade -y
+          sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+            g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+            libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano \
+            ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+            upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+          sudo pip3 install yq
+
+      - name: Load custom feeds
+        run: |
+          set -e
+          mkdir -p pkg
+          config_file="$GITHUB_WORKSPACE/$WORKFLOW_DIR/$CUSTOM_FEEDS_CONFIG"
+
+          if [ -f "$config_file" ] && [ -s "$config_file" ]; then
+            repo_url=$(yq eval '.feeds[0].repo' "$config_file" 2>/dev/null || true)
+            packages=$(yq eval '.feeds[0].packages[]' "$config_file" 2>/dev/null | tr '\n' ' ' || true)
+            if [ -n "$repo_url" ] && [ -n "$packages" ]; then
+              echo "✅ 加载自定义 feeds: $repo_url"
+              git clone "$repo_url" ptmp/small-package
+              for pkg in $packages; do
+                if [ -e "ptmp/small-package/$pkg" ]; then
+                  cp -r "ptmp/small-package/$pkg" pkg/
+                  echo "  ✅ 复制包: $pkg"
+                else
+                  echo "  ⚠️ 包不存在: $pkg"
+                fi
+              done
+              echo "src-link mypkg $GITHUB_WORKSPACE/pkg" >> "$FEEDS_CONF"
+              echo "✅ 已添加自定义 feeds 源到 $FEEDS_CONF"
+            else
+              echo "⚠️ 配置文件内容无效，跳过自定义 feeds"
+            fi
+          else
+            echo "ℹ️ 配置文件不存在或为空，使用默认 feeds"
+          fi
+
+      - name: Update package feeds
+        run: |
+          ./scripts/feeds update -a
+
+      - name: Install package feeds
+        run: |
+          ./scripts/feeds install -a
+
+      - name: Download package
+        id: package
+        run: |
+          make defconfig
+          make download -j8 V=s
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Overwrite packages
+        run: |
+          chmod +x $GITHUB_WORKSPACE/$WORKFLOW_DIR/overwrite-package.sh
+          $GITHUB_WORKSPACE/$WORKFLOW_DIR/overwrite-package.sh
+
+      - name: Enable build ImageBuilder (optional)
+        if: env.BUILD_IMAGE_BUILD == 'true'
+        run: |
+          echo "CONFIG_IB=y" >> "$CONFIG_FILE"
+
+      - name: Compile firmware
+        run: |
+          make -j$(nproc) V=s
+
+      - name: Compile ImageBuilder (if enabled)
+        if: env.BUILD_IMAGE_BUILD == 'true'
+        run: |
+          make -j$(nproc) IB V=s
+
+      - name: Check space usage
+        if: always()
+        run: df -hT
+
+      - name: Upload bin directory (optional)
+        uses: actions/upload-artifact@v4
+        if: env.UPLOAD_BIN_DIR == 'true' && !cancelled()
+        with:
+          name: OpenWrt_bin_$(date +"%Y%m%d%H%M")
+          path: bin/
+
+      - name: Organize firmware files
+        id: organize
+        if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+        run: |
+          cd bin/targets/*/*
+          # 移除无关文件，仅保留固件（可根据平台调整扩展名）
+          rm -rf packages *.buildinfo *.json *.manifest \
+            *uboot.fip *gpt.bin *preloader.bin *recovery.itb *kernel.bin 2>/dev/null || true
+          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+          echo "status=success" >> $GITHUB_OUTPUT
+
+      - name: Upload firmware directory as artifact
+        uses: actions/upload-artifact@v4
+        if: steps.organize.outputs.status == 'success' && !cancelled()
+        with:
+          name: OpenWrt_firmware_$(date +"%Y%m%d%H%M")
+          path: ${{ env.FIRMWARE }}
+
+      - name: Generate release tag
+        id: tag
+        if: env.UPLOAD_RELEASE == 'true' && env.UPLOAD_FIRMWARE == 'true' && steps.organize.outputs.status == 'success' && !cancelled()
+        run: |
+          echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+          touch "${RELEASE_FILE}"
+          # 可选：向 release.md 注入设备列表（如果文件存在占位符）
+          DEVICE_LIST=$(grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' | sed 's/_/ /g' | tr '\n' ', ' | sed 's/, $//' || echo "multi-profile")
+          echo "📦 包含设备: ${DEVICE_LIST}" >> "${RELEASE_FILE}" 2>/dev/null || true
+          echo "status=success" >> $GITHUB_OUTPUT
+
+      - name: Upload firmware to Release
+        uses: softprops/action-gh-release@v2
+        if: steps.tag.outputs.status == 'success' && !cancelled()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          body_path: ${{ env.RELEASE_FILE }}
+          files: |
+            ${{ env.FIRMWARE }}/*
+            ${{ env.BUILD_IMAGE_BUILD == 'true' && format('bin/targets/*/*/immortalwrt-imagebuilder-*.tar.zst', '') || '' }}
+
+      - name: Upload ImageBuilder (if built) as artifact
+        if: env.BUILD_IMAGE_BUILD == 'true' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ImageBuilder_$(date +"%Y%m%d%H%M")
+          path: bin/targets/*/*/immortalwrt-imagebuilder-*.tar.zst

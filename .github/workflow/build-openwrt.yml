@@ -1,0 +1,22 @@
+name: Build ImmortalWrt
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    uses: ./.github/workflows/do-build.yml   # 注意文件名 do-build.yml
+    with:
+      branch: cmcc_rax3000m_256m
+      config_file: .config
+      feeds_conf: feeds.conf.default
+      release_file: $GITHUB_WORKSPACE/.github/workflow/release.md
+      default-ip: 192.168.6.1
+      wanna-ip: 192.168.1.1
+      upload_bin_dir: false
+      upload_firmware: true
+      upload_release: true
+      tz: Asia/Shanghai
+      build_image_build: true   # 按需开启 ImageBuilder 编译
+      custom_feeds_config: $GITHUB_WORKSPACE/.github/workflow/feeds-config.yml
+      workflow_dir: .github/workflows
