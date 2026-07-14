@@ -115,7 +115,7 @@ define Device/abt_asr3000
   BLOCKSIZE := 128k
   PAGESIZE := 2048
   IMAGE_SIZE := 113152k
-  KERNEL_IN_UBI := 1  
+  KERNEL_IN_UBI := 1
   IMAGES += factory.bin
   IMAGE/factory.bin := append-ubi | check-size $$$$(IMAGE_SIZE)
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
@@ -679,6 +679,20 @@ define Device/cmcc_rax3000m-nand-mtk
 endef
 TARGET_DEVICES += cmcc_rax3000m-nand-mtk
 
+# define Device/cmcc_rax3000m-256m-nand-mtk
+#   DEVICE_VENDOR := CMCC
+#   DEVICE_MODEL := RAX3000M NAND 256m
+#   DEVICE_VARIANT := (MTK layout)
+#   DEVICE_DTS := mt7981b-cmcc-rax3000m-256m-nand-mtk
+#   DEVICE_DTS_DIR := ../dts
+#   DEVICE_PACKAGES := kmod-usb3 f2fsck mkf2fs
+#   BLOCKSIZE := 128k
+#   PAGESIZE := 2048
+#   IMAGE_SIZE := 240128k
+#   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+# endef
+# TARGET_DEVICES += cmcc_rax3000m-256m-nand-mtk
+
 define Device/cmcc_rax3000m
   DEVICE_VENDOR := CMCC
   DEVICE_MODEL := RAX3000M NAND
@@ -689,6 +703,34 @@ define Device/cmcc_rax3000m
   ARTIFACT/nand-bl31-uboot.fip := mt7981-bl31-uboot cmcc_rax3000m-nand
 endef
 TARGET_DEVICES += cmcc_rax3000m
+
+define Device/cmcc_rax3000m-stock
+  DEVICE_VENDOR := CMCC
+  DEVICE_MODEL := RAX3000M NAND
+  DEVICE_VARIANT := (H layout)
+  DEVICE_DTS := mt7981b-cmcc-rax3000m-stock
+  DEVICE_DTS_DIR := ../dts
+  DEVICE_PACKAGES := kmod-usb3 f2fsck mkf2fs
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  IMAGE_SIZE := 240128k
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+TARGET_DEVICES += cmcc_rax3000m-stock
+
+define Device/cmcc_rax3000m-256m-stock
+  DEVICE_VENDOR := CMCC
+  DEVICE_MODEL := RAX3000M 256m NAND
+  DEVICE_VARIANT := (H layout)
+  DEVICE_DTS := mt7981b-cmcc-rax3000m-256m-stock
+  DEVICE_DTS_DIR := ../dts
+  DEVICE_PACKAGES := kmod-usb3 f2fsck mkf2fs
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  IMAGE_SIZE := 240128k
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+TARGET_DEVICES += cmcc_rax3000m-256m-stock
 
 define Device/cmcc_rax3000me
   DEVICE_VENDOR := CMCC
@@ -1140,7 +1182,7 @@ define Device/openfi_6c
   DEVICE_DTS := mt7981b-openfi-6c
   DEVICE_DTS_DIR := ../dts
   SUPPORTED_DEVICES += openfi,6c
-  DEVICE_PACKAGES := automount  kmod-hwmon-pwmfan kmod-usb-net-rndis kmod-usb-serial-option f2fsck losetup mkf2fs kmod-fs-f2fs kmod-mmc luci-app-openfi 
+  DEVICE_PACKAGES := automount  kmod-hwmon-pwmfan kmod-usb-net-rndis kmod-usb-serial-option f2fsck losetup mkf2fs kmod-fs-f2fs kmod-mmc luci-app-openfi
   KERNEL := kernel-bin | lzma | fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
   KERNEL_INITRAMFS := kernel-bin | lzma | \
         fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
@@ -1773,7 +1815,7 @@ define Device/nokia_ea0326gmp
   BLOCKSIZE := 128k
   PAGESIZE := 2048
   IMAGE_SIZE := 112640k
-  KERNEL_IN_UBI := 1  
+  KERNEL_IN_UBI := 1
   IMAGES += factory.bin
   IMAGE/factory.bin := append-ubi | check-size $$$$(IMAGE_SIZE)
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
@@ -2145,7 +2187,7 @@ define Device/bt_rb300
   BLOCKSIZE := 128k
   PAGESIZE := 2048
   IMAGE_SIZE := 112640k
-  KERNEL_IN_UBI := 1  
+  KERNEL_IN_UBI := 1
   IMAGES += factory.bin
   IMAGE/factory.bin := append-ubi | check-size $$$$(IMAGE_SIZE)
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
